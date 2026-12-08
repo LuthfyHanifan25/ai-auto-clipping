@@ -5,7 +5,7 @@ import re
 import shutil
 from typing import BinaryIO
 
-from app.schemas import TranscriptResponse
+from app.schemas import SegmentSelectionResult, TranscriptResponse, VideoMetadata
 
 _SAFE_ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -19,8 +19,16 @@ class VideoNotFoundError(StorageError):
     """Video tidak ditemukan di storage."""
 
 
+class MetadataNotFoundError(StorageError):
+    """Metadata video belum tersedia di storage."""
+
+
 class TranscriptNotFoundError(StorageError):
     """Transkrip belum tersedia di storage."""
+
+
+class AnalysisNotFoundError(StorageError):
+    """Hasil analisis segmen belum tersedia di storage."""
 
 
 class FileTooLargeError(StorageError):
@@ -57,12 +65,28 @@ class StorageBackend(ABC):
         """Ambil path lokal video untuk diproses."""
 
     @abstractmethod
+    def save_video_metadata(self, video_id: str, metadata: VideoMetadata) -> str:
+        """Simpan metadata video JSON dan kembalikan storage key."""
+
+    @abstractmethod
+    def load_video_metadata(self, video_id: str) -> VideoMetadata:
+        """Baca metadata video tersimpan."""
+
+    @abstractmethod
     def save_transcript(self, video_id: str, transcript: TranscriptResponse) -> str:
         """Simpan hasil transkripsi JSON dan kembalikan storage key."""
 
     @abstractmethod
     def load_transcript(self, video_id: str) -> TranscriptResponse:
         """Baca hasil transkripsi tersimpan."""
+
+    @abstractmethod
+    def save_analysis(self, video_id: str, analysis: SegmentSelectionResult) -> str:
+        """Simpan hasil pemilihan segmen JSON dan kembalikan storage key."""
+
+    @abstractmethod
+    def load_analysis(self, video_id: str) -> SegmentSelectionResult:
+        """Baca hasil pemilihan segmen tersimpan."""
 
 
 class LocalStorage(StorageBackend):
@@ -72,8 +96,10 @@ class LocalStorage(StorageBackend):
         self.base_dir = Path(base_dir)
         self.videos_dir = self.base_dir / "videos"
         self.transcripts_dir = self.base_dir / "transcripts"
+        self.analyses_dir = self.base_dir / "analyses"
         self.videos_dir.mkdir(parents=True, exist_ok=True)
         self.transcripts_dir.mkdir(parents=True, exist_ok=True)
+        self.analyses_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def _validate_video_id(video_id: str) -> None:
@@ -129,6 +155,25 @@ class LocalStorage(StorageBackend):
             raise VideoNotFoundError(f"File video '{video_id}' tidak ditemukan.")
         return matches[0]
 
+    def save_video_metadata(self, video_id: str, metadata: VideoMetadata) -> str:
+        self._validate_video_id(video_id)
+        video_dir = self.videos_dir / video_id
+        video_dir.mkdir(parents=True, exist_ok=True)
+        target_path = video_dir / "metadata.json"
+        target_path.write_text(metadata.model_dump_json(indent=2), encoding="utf-8")
+        return f"videos/{video_id}/metadata.json"
+
+    def load_video_metadata(self, video_id: str) -> VideoMetadata:
+        self._validate_video_id(video_id)
+        target_path = self.videos_dir / video_id / "metadata.json"
+        if not target_path.is_file():
+            raise MetadataNotFoundError(
+                f"Metadata untuk video '{video_id}' tidak ditemukan."
+            )
+        return VideoMetadata.model_validate_json(
+            target_path.read_text(encoding="utf-8")
+        )
+
     def save_transcript(self, video_id: str, transcript: TranscriptResponse) -> str:
         self._validate_video_id(video_id)
         target_path = self.transcripts_dir / f"{video_id}.json"
@@ -143,5 +188,22 @@ class LocalStorage(StorageBackend):
                 f"Transkrip untuk video '{video_id}' belum tersedia."
             )
         return TranscriptResponse.model_validate_json(
+            target_path.read_text(encoding="utf-8")
+        )
+
+    def save_analysis(self, video_id: str, analysis: SegmentSelectionResult) -> str:
+        self._validate_video_id(video_id)
+        target_path = self.analyses_dir / f"{video_id}.json"
+        target_path.write_text(analysis.model_dump_json(indent=2), encoding="utf-8")
+        return f"analyses/{video_id}.json"
+
+    def load_analysis(self, video_id: str) -> SegmentSelectionResult:
+        self._validate_video_id(video_id)
+        target_path = self.analyses_dir / f"{video_id}.json"
+        if not target_path.is_file():
+            raise AnalysisNotFoundError(
+                f"Hasil analisis untuk video '{video_id}' belum tersedia."
+            )
+        return SegmentSelectionResult.model_validate_json(
             target_path.read_text(encoding="utf-8")
         )
