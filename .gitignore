@@ -1,0 +1,23 @@
+# Rahasia
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Data proyek
+storage/
+uploads/
+outputs/
+*.mp4
+*.mov
+*.mkv
+*.wav
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
